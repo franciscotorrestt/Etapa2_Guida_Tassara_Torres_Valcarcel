@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Riley — Ondas Interactivas</title>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.4/p5.min.js"></script>
+
+<style>
+body{
+  background:#f5f0e8;
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  height:100vh;
+  margin:0;
+}
+canvas{
+  box-shadow:0 4px 24px rgba(120,90,60,0.12);
+}
+</style>
+</head>
+<body>
+
+<script>
+
+const PALETTES = [
+  {
+    bg:[245,235,220],
+    stripes:[[120,170,140],[150,190,220],[245,235,220],[200,200,200],[240,160,120]]
+  },
+  {
+    bg:[245,235,220],
+    stripes:[[120,170,140],[240,160,120],[245,235,220],[200,200,200],[150,190,220]]
+  },
+  {
+    bg:[245,235,220],
+    stripes:[[120,170,140],[150,190,220],[245,235,220],[200,200,200],[220,140,150]]
+  }
+];
+
+new p5(function(p){
+
+const W = 560;
+const H = 920;
+const NUM = 32;
+const AMP = 38;
+
+let palIdx = 0;
+let currentColors, targetColors;
+let lerpT = 1;
+
+// 🔥 movimiento
+let offset = 0;
+let speed = 0.4;
+let targetSpeed = 0.4;
+let maxSpeed = 3;
+
+// estados
+let holding = false;
+let widenMode = false;
+let invertOrder = false;
+
+// utils
+function paletteToFloats(idx){
+  return {
+    bg: PALETTES[idx].bg.map(v=>v/255),
+    s: PALETTES[idx].stripes.map(c=>c.map(v=>v/255))
+  };
+}
+
+function lerp3(a,b,t){
+  return [
+    a[0]+(b[0]-a[0])*t,
+    a[1]+(b[1]-a[1])*t,
+    a[2]+(b[2]-a[2])*t
+  ];
+}
+
+function getBg(){
+  return lerpT>=1 ? currentColors.bg : lerp3(currentColors.bg,targetColors.bg,lerpT);
+}
+
+function getStripe(i){
+  let idx = invertOrder ? (NUM - i) : i;
+  const ai = idx % currentColors.s.length;
+
+  if(lerpT>=1) return currentColors.s[ai];
+
+  return lerp3(
+    currentColors.s[ai],
+    targetColors.s[idx % targetColors.s.length],
+    lerpT
+  );
+}
+
+p.setup = function(){
+  p.createCanvas(W,H);
+  p.noStroke();
+  currentColors = targetColors = paletteToFloats(0);
+};
+
+p.draw = function(){
+
+  if(lerpT<1) lerpT += 0.03;
+
+  // 🔥 ACELERACIÓN PROGRESIVA
+  if(holding){
+    targetSpeed = Math.min(maxSpeed, targetSpeed + 0.05);
+  } else {
+    targetSpeed = 0.4;
+  }
+
+  // suavizado velocidad
+  speed += (targetSpeed - speed) * 0.08;
+
+  offset += speed;
+
+  const bg = getBg();
+  p.background(bg[0]*255,bg[1]*255,bg[2]*255);
+
+  const sw = W/(NUM-1);
+
+  for(let i=0;i<NUM;i++){
+
+    const sc = getStripe(i);
+    p.fill(sc[0]*255,sc[1]*255,sc[2]*255);
+
+    p.beginShape();
+
+    for(let y=0;y<=H;y+=4){
+
+      let prog = y/H;
+
+      let wave =
+        Math.sin(prog*Math.PI*3.8 + i*0.6 + offset*0.05)*AMP +
+        Math.sin(prog*Math.PI*7.2 + i*1.1 + offset*0.08)*12;
+
+      // 🔥 MODO W (ensanchamiento)
+      if(widenMode){
+        let centerDist = Math.abs(prog - 0.5);
+        let factor = 1 + (1 - centerDist*2) * 0.8;
+        wave *= factor;
+      }
+
+      p.vertex(i*sw + wave, y);
+    }
+
+    for(let y=H;y>=0;y-=4){
+
+      let prog = y/H;
+
+      let wave =
+        Math.sin(prog*Math.PI*3.8 + (i+1)*0.6 + offset*0.05)*AMP +
+        Math.sin(prog*Math.PI*7.2 + (i+1)*1.1 + offset*0.08)*12;
+
+      if(widenMode){
+        let centerDist = Math.abs(prog - 0.5);
+        let factor = 1 + (1 - centerDist*2) * 0.8;
+        wave *= factor;
+      }
+
+      p.vertex(i*sw + sw + wave, y);
+    }
+
+    p.endShape(p.CLOSE);
+  }
+};
+
+// CLICK HOLD
+p.mousePressed = function(){
+  holding = true;
+};
+
+p.mouseReleased = function(){
+  holding = false;
+};
+
+// TECLADO
+p.keyPressed = function(){
+
+  if(p.key === 'c' || p.key === 'C'){
+    switchPalette();
+  }
+
+  if(p.key === 'b' || p.key === 'B'){
+    invertOrder = !invertOrder;
+  }
+
+  if(p.key === 'w' || p.key === 'W'){
+    widenMode = !widenMode;
+  }
+
+  if(p.key === ' '){
+    targetSpeed = 0.1;
+  }
+
+  if(p.key === 'r' || p.key === 'R'){
+    resetSketch();
+  }
+};
+
+function switchPalette(){
+  currentColors = {
+    bg:getBg(),
+    s:Array.from({length:5},(_,i)=>getStripe(i))
+  };
+
+  palIdx = (palIdx+1)%PALETTES.length;
+  targetColors = paletteToFloats(palIdx);
+  lerpT = 0;
+}
+
+function resetSketch(){
+  palIdx = 0;
+  currentColors = targetColors = paletteToFloats(0);
+  lerpT = 1;
+
+  offset = 0;
+  speed = 0.4;
+  targetSpeed = 0.4;
+
+  widenMode = false;
+  invertOrder = false;
+}
+
+});
+
+</script>
+</body>
+</html>
